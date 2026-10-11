@@ -13,11 +13,17 @@ request_id_ctx_var: contextvars.ContextVar[str | None] = contextvars.ContextVar(
 
 class JSONFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
+        # Prioritize request_id from context variable so all logs within a request scope capture it
+        request_id = request_id_ctx_var.get()
+        if not request_id and hasattr(record, "request_id"):
+            request_id = record.request_id
+
         log_data: dict[str, Any] = {
             "timestamp": datetime.fromtimestamp(record.created, tz=timezone.utc).isoformat(),
             "level": record.levelname,
             "message": record.getMessage(),
             "logger": record.name,
+            "request_id": request_id,
             "environment": settings.ENV,
             "project": settings.PROJECT_NAME,
         }
@@ -25,15 +31,6 @@ class JSONFormatter(logging.Formatter):
         # Include exception traceback if present
         if record.exc_info:
             log_data["exception"] = self.formatException(record.exc_info)
-
-        # Prioritize request_id from context variable
-        request_id_from_ctx = request_id_ctx_var.get()
-        if request_id_from_ctx:
-            log_data["request_id"] = request_id_from_ctx
-        elif hasattr(record, "request_id") and record.request_id is not None:
-            log_data["request_id"] = record.request_id
-        else:
-            log_data["request_id"] = None
 
         standard_record_attrs = {
             "name", "msg", "args", "levelname", "levelno", "pathname", "filename",
