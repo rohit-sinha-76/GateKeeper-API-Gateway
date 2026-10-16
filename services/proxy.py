@@ -121,7 +121,6 @@ async def forward_request(request: Request) -> Response:
     is_timeout = False
     is_connect_error = False
 
-
     try:
         upstream_response = await client.request(
             method=request.method,
