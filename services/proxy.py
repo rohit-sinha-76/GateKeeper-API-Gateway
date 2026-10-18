@@ -35,7 +35,7 @@ HOP_BY_HOP_HEADERS = {
 
 
 def get_http_client() -> httpx.AsyncClient:
-    """Return the shared pooled HTTP client instance."""
+    """Return the shared pooled HTTP client instance with strict 5-second connection timeouts."""
     global _http_client
     if _http_client is None or _http_client.is_closed:
         limits = httpx.Limits(
@@ -43,7 +43,10 @@ def get_http_client() -> httpx.AsyncClient:
             max_connections=settings.HTTP_MAX_CONNECTIONS,
             keepalive_expiry=settings.HTTP_KEEPALIVE_EXPIRY_SECONDS,
         )
-        timeout = httpx.Timeout(settings.GATEWAY_TIMEOUT_SECONDS)
+        timeout = httpx.Timeout(
+            settings.GATEWAY_TIMEOUT_SECONDS,
+            connect=settings.HTTP_CONNECT_TIMEOUT_SECONDS,
+        )
         _http_client = httpx.AsyncClient(limits=limits, timeout=timeout)
     return _http_client
 
