@@ -75,7 +75,7 @@ async def forward_request(request: Request) -> Response:
     query = request.url.query
     client_ip = request.client.host if request.client else "127.0.0.1"
 
-    request_id = getattr(request.state, "request_id", "unknown")
+    request_id = getattr(request.state, "request_id", request.headers.get("X-Request-ID", "unknown"))
     service_name = "upstream"
 
     # 1. Circuit Breaker Evaluation (before server selection so RR index isn't wasted)
@@ -109,7 +109,7 @@ async def forward_request(request: Request) -> Response:
     if query:
         upstream_url = f"{upstream_url}?{query}"
 
-    # 3. Prepare Request Headers (Filter hop-by-hop headers)
+    # 3. Prepare Request Headers (Filter hop-by-hop headers and ensure X-Request-ID is safely forwarded)
     headers = {k: v for k, v in request.headers.items() if k.lower() not in HOP_BY_HOP_HEADERS}
     headers["X-Request-ID"] = request_id
 
@@ -142,6 +142,7 @@ async def forward_request(request: Request) -> Response:
         # Filter hop-by-hop headers from upstream response
         resp_headers = {k: v for k, v in upstream_response.headers.items() if k.lower() not in HOP_BY_HOP_HEADERS}
         resp_headers["X-Upstream-Server"] = server.id
+        resp_headers["X-Request-ID"] = request_id
 
         logger.info(
             "Proxied request completed",
