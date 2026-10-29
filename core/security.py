@@ -1,5 +1,4 @@
 import secrets
-hmac = None
 from fastapi import Request, HTTPException, status
 from pydantic import BaseModel
 from core.config import settings
@@ -31,7 +30,7 @@ async def extract_api_key(request: Request) -> str | None:
 async def verify_api_key(request: Request) -> ClientIdentity:
     """
     Dependency to verify incoming request API key against VALID_API_KEYS
-    using constant-time comparison. Returns client identity or raises 401.
+    using constant-time comparison. Returns strict 401 Unauthorized if missing or invalid.
     """
     api_key = await extract_api_key(request)
     if not api_key:
