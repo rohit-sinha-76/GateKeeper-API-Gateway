@@ -29,4 +29,3 @@ async def close_redis():
     if _pool:
         await _pool.aclose()
         _pool = None
-
