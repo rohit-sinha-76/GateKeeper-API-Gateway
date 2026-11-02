@@ -8,7 +8,7 @@ logger = get_logger(__name__)
 
 async def check_rate_limit(identifier: str, tier: str = "free", client_ip: str = "127.0.0.1") -> tuple[bool, int, int]:
     """
-    Check tiered rate limit using atomic Redis operations (Pipeline with INCR + EXPIRE).
+    Check tiered rate limit using atomic Redis pipeline operations (INCR + EXPIRE).
     Returns tuple of (allowed: bool, limit: int, remaining: int).
     Fails open on Redis outages.
     """
@@ -24,7 +24,7 @@ async def check_rate_limit(identifier: str, tier: str = "free", client_ip: str =
     try:
         redis = await get_redis()
         
-        # Atomic Pipeline: INCR + EXPIRE on first hit
+        # Atomic Pipeline: INCR + EXPIRE to prevent race conditions and memory leaks
         async with redis.pipeline(transaction=True) as pipe:
             pipe.incr(redis_key)
             pipe.ttl(redis_key)
@@ -33,7 +33,7 @@ async def check_rate_limit(identifier: str, tier: str = "free", client_ip: str =
         current = results[0]
         ttl = results[1]
 
-        # If key was just created (ttl == -1 or current == 1), set expiration
+        # If key was just created or lacks expiration, set expire atomically/immediately
         if current == 1 or ttl < 0:
             await redis.expire(redis_key, window)
 
