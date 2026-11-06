@@ -36,4 +36,3 @@ async def proxy(full_path: str, request: Request, identity: ClientIdentity = Dep
     response.headers["X-RateLimit-Remaining"] = str(remaining)
     response.headers["X-RateLimit-Tier"] = identity.tier
     return response
-
