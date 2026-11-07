@@ -9,6 +9,7 @@ logger = get_logger(__name__)
 async def check_rate_limit(identifier: str, tier: str = "free", client_ip: str = "127.0.0.1") -> tuple[bool, int, int]:
     """
     Check tiered rate limit using atomic Redis pipeline operations (INCR + EXPIRE).
+    Increments global_hits and global_blocks in Redis for dashboard metrics.
     Returns tuple of (allowed: bool, limit: int, remaining: int).
     Fails open on Redis outages.
     """
