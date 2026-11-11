@@ -3,21 +3,46 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>GateKeeper API Gateway - Monitor</title>
-    <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
+    <title>GateKeeper API Gateway Monitor</title>
+    <!-- Chart.js CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body { font-family: sans-serif; background: #f4f6f9; margin: 0; padding: 20px; }
+        .container { max-width: 1200px; margin: 0 auto; }
+        h1 { color: #333; }
+        .card { background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); margin-bottom: 20px; }
+        .chart-container { position: relative; height: 300px; width: 100%; }
+    </style>
 </head>
-<body class="bg-gray-100 font-sans leading-normal tracking-normal">
-    <div class="container mx-auto p-8">
-        <header class="mb-8">
-            <h1 class="text-3xl font-bold text-gray-800">GateKeeper API Gateway Dashboard</h1>
-            <p class="text-gray-600">Real-time cluster telemetry, circuit breaker status, and upstream load balancer metrics.</p>
-        </header>
-        <main>
-            <div class="bg-white shadow rounded-lg p-6">
-                <h2 class="text-xl font-semibold text-gray-700 mb-4">Cluster Overview</h2>
-                <p class="text-gray-500">Dashboard is initializing...</p>
+<body>
+    <div class="container">
+        <h1>GateKeeper API Gateway Monitor</h1>
+        <div class="card">
+            <h3>Traffic & Latency Overview</h3>
+            <div class="chart-container">
+                <canvas id="trafficChart"></canvas>
             </div>
-        </main>
+        </div>
     </div>
+
+    <script>
+        const ctx = document.getElementById('trafficChart').getContext('2d');
+        const trafficChart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: [],
+                datasets: [{
+                    label: 'Requests / sec',
+                    data: [],
+                    borderColor: 'rgb(75, 192, 192)',
+                    tension: 0.1
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false
+            }
+        });
+    </script>
 </body>
 </html>
