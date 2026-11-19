@@ -43,4 +43,3 @@ async def test_valid_premium_api_key_passes_auth(client, mock_upstream):
     assert response.status_code == 200
     assert response.headers.get("X-RateLimit-Tier") == "premium"
     assert response.headers.get("X-RateLimit-Limit") == "600"
-
