@@ -70,15 +70,21 @@ Client Request
 
 ---
 
-## Request Lifecycle
+## Request Lifecycle & Tracing (`X-Request-ID`)
 
-1. **Ingress Middleware:** Generates a unique UUID `X-Request-ID` (or preserves incoming correlation headers) and records the initial monotonic start time.
+1. **Ingress Middleware (`TracingMiddleware`):** 
+   - Generates a unique UUID `X-Request-ID` for every inbound request (or preserves any incoming `X-Request-ID` header provided by upstream clients).
+   - Binds the correlation ID to a `contextvars.ContextVar`, ensuring that structured JSON logs emitted anywhere during the request lifecycle automatically capture the trace ID.
+   - Records a monotonic start time using `time.time()`.
 2. **Authentication:** Validates the `X-API-Key` header using constant-time string comparison (`secrets.compare_digest`) and resolves the client identity and rate limit tier.
 3. **Rate Limit Evaluation:** Executes an atomic Redis Lua script to check whether the client quota has been exceeded for the active 60-second window. Returns HTTP 429 if exceeded.
 4. **Circuit Breaker Check:** Evaluates upstream service health. If `OPEN`, fast-fails the request with HTTP 503 and a `Retry-After` header. If `HALF_OPEN`, admits exactly one canary probe while shedding concurrent requests.
 5. **Server Selection:** Selects an active upstream node according to the configured load balancing algorithm.
 6. **Request Forwarding:** Forwards the sanitized HTTP payload over persistent pooled connections, increments in-flight telemetry counters, and captures high-resolution response timing in a strict `try/finally` block.
-7. **Response Hygiene:** Filters hop-by-hop and encoding headers, injects `X-Upstream-Server` and `X-Process-Time`, and returns the payload to the client.
+7. **Response Hygiene & Tracing Headers:** 
+   - Filters hop-by-hop and encoding headers.
+   - Injects `X-Request-ID`, `X-Process-Time` (e.g. `12.34ms`), and `X-Upstream-Server` into the outbound HTTP response.
+   - Logs structured JSON completion metrics.
 
 ---
 
@@ -259,16 +265,25 @@ curl -i http://localhost:8000/api/v1/users -H "X-API-Key: premium-key-xyz789"
 
 ---
 
-## Docker & Compose
+## Docker & Docker Compose
 
 Run the complete multi-server topology (Gateway, Redis, and 4 Mock Backend nodes) using Docker Compose:
 
 ```bash
-# Build and start all services
-docker compose up --build
+# Build and start all services in detached mode
+docker compose up --build -d
 
-# Access the gateway dashboard at http://localhost:8080/monitor
+# View logs across all containers
+docker compose logs -f
+
+# Stop and clean up containers
+docker compose down
 ```
+
+### Accessing Services via Docker Compose
+- **API Gateway Dashboard:** [http://localhost:8080/monitor](http://localhost:8080/monitor)
+- **API Health Check:** [http://localhost:8080/health](http://localhost:8080/health)
+- **Cluster Telemetry API:** [http://localhost:8080/api/stats](http://localhost:8080/api/stats)
 
 ### Development Service Topology
 
