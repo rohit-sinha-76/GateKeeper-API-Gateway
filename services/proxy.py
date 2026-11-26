@@ -35,7 +35,7 @@ HOP_BY_HOP_HEADERS = {
 
 
 def get_http_client() -> httpx.AsyncClient:
-    """Return the shared pooled HTTP client instance with strict 5-second connection timeouts."""
+    """Return the shared pooled HTTP client instance with strict connection and timeout configurations."""
     global _http_client
     if _http_client is None or _http_client.is_closed:
         limits = httpx.Limits(
@@ -102,8 +102,7 @@ async def forward_request(request: Request) -> Response:
             )
         logger.info("Circuit Breaker HALF_OPEN: Canary probe admitted", extra={"request_id": request_id})
 
-    # 2. Select upstream server snapshot AFTER circuit check so RR index is only advanced
-    #    when a request will actually be forwarded to an upstream server.
+    # 2. Select upstream server snapshot AFTER circuit check
     server = load_balancer.select_server(client_ip=client_ip)
     upstream_url = f"{server.url}{path}"
     if query:
@@ -114,7 +113,12 @@ async def forward_request(request: Request) -> Response:
     headers["X-Request-ID"] = request_id
 
     # 4. Read Body & Forward via Pooled Client
-    body = await request.body()
+    try:
+        body = await request.body()
+    except Exception as body_err:
+        logger.error("Failed to read incoming request body", extra={"error": str(body_err), "request_id": request_id})
+        body = b""
+
     client = get_http_client()
 
     # Track in-flight request lifecycle
