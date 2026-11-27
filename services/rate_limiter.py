@@ -72,7 +72,7 @@ async def check_rate_limit(identifier: str, tier: str = "free", client_ip: str =
         remaining_quota = max(0, limit - current_count)
         return True, limit, remaining_quota
 
-    except (RedisError, ConnectionError, TimeoutError, OSError) as redis_exc:
+    except (RedisError, ConnectionError, TimeoutError, OSError, ValueError) as redis_exc:
         logger.warning("Redis error during rate limiting; failing open", extra={"error": str(redis_exc)})
         # Fail-open resilience strategy
         return True, limit, limit
