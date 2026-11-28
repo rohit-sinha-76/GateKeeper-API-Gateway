@@ -39,11 +39,13 @@ class UpstreamServer:
 
     @property
     def avg_latency_ms(self) -> float:
+        """Calculate average response latency in milliseconds."""
         if self.total_requests == 0:
             return 0.0
         return round(self.total_latency_ms / self.total_requests, 2)
 
     def to_dict(self) -> Dict[str, Any]:
+        """Serialize upstream server state and telemetry metrics into a dictionary."""
         return {
             "id": self.id,
             "name": self.name,
@@ -60,6 +62,7 @@ class UpstreamServer:
         }
 
     def reset_telemetry(self) -> None:
+        """Reset cumulative telemetry metrics for this specific server."""
         self.total_requests = 0
         self.successful_requests = 0
         self.upstream_4xx = 0
@@ -70,6 +73,9 @@ class UpstreamServer:
 
 
 class LoadBalancer:
+    """
+    Manages an upstream server pool and applies routing strategies to distribute ingress traffic.
+    """
     def __init__(self, initial_servers: Optional[List[UpstreamServer]] = None):
         if initial_servers:
             self._servers: List[UpstreamServer] = list(initial_servers)
@@ -87,9 +93,9 @@ class LoadBalancer:
         self._sync_active_states()
 
     def _sync_active_states(self) -> None:
-        """Ensure active status matches active_server_count."""
-        for i, s in enumerate(self._servers):
-            s.is_active = (i < self._active_server_count)
+        """Synchronize the active flag of each server based on the active server count limit."""
+        for index, server in enumerate(self._servers):
+            server.is_active = (index < self._active_server_count)
 
     @property
     def algorithm(self) -> LoadBalancingAlgorithm:
@@ -104,15 +110,13 @@ class LoadBalancer:
         return list(self._servers)
 
     def get_active_servers(self) -> List[UpstreamServer]:
-        """Return a point-in-time snapshot of active upstream servers."""
-        return [s for s in self._servers if s.is_active]
+        """Return a point-in-time snapshot list of currently active upstream servers."""
+        return [server for server in self._servers if server.is_active]
 
     def set_active_server_count(self, count: int) -> None:
-        """Dynamically configure the active server count (1 to 4).
-
-        Resets the Round Robin index to 0 so that after a pool-resize
-        event the next request starts fresh from server-1 rather than
-        resuming from an arbitrary offset accumulated in the old pool.
+        """
+        Configure the number of active upstream servers in the routing pool.
+        Resets the Round Robin index to 0 to prevent index out-of-bounds or skew.
         """
         if not (1 <= count <= len(self._servers)):
             raise ValueError(f"Server count must be between 1 and {len(self._servers)}, got {count}")
@@ -122,7 +126,7 @@ class LoadBalancer:
         logger.info("Load balancer active server count updated", extra={"active_servers": count})
 
     def set_algorithm(self, algo: LoadBalancingAlgorithm | str) -> None:
-        """Dynamically update the active load balancing algorithm."""
+        """Update the active load balancing algorithm strategy."""
         if isinstance(algo, str):
             try:
                 algo = LoadBalancingAlgorithm(algo.lower())
@@ -133,37 +137,40 @@ class LoadBalancer:
 
     def select_server(self, client_ip: str = "127.0.0.1") -> UpstreamServer:
         """
-        Select an upstream server based on current algorithm snapshot.
-        Once selected, caller receives reference to server for isolated request tracking.
+        Select an upstream server according to the configured load balancing algorithm.
+        Falls back gracefully to the first registered server if no active nodes exist.
         """
-        active = self.get_active_servers()
-        if not active:
-            # Fallback to first configured server if all marked inactive
-            return self._servers[0]
+        active_servers = self.get_active_servers()
+        if not active_servers:
+            logger.error(
+                "No active upstream servers available in pool; falling back to primary server",
+                extra={"active_count": self._active_server_count, "total_count": len(self._servers)}
+            )
+            if self._servers:
+                return self._servers[0]
+            raise RuntimeError("Upstream server pool is completely uninitialized or empty")
 
         if self._algorithm == LoadBalancingAlgorithm.ROUND_ROBIN:
-            idx = self._rr_index % len(active)
+            index = self._rr_index % len(active_servers)
             self._rr_index = (self._rr_index + 1) % 1000000000
-            return active[idx]
+            return active_servers[index]
 
         elif self._algorithm == LoadBalancingAlgorithm.LEAST_CONNECTIONS:
-            # Pick active server with smallest active in-flight request count
-            return min(active, key=lambda s: s.active_requests)
+            return min(active_servers, key=lambda s: s.active_requests)
 
         elif self._algorithm == LoadBalancingAlgorithm.IP_HASH:
-            # Deterministic hash of client IP
             hash_bytes = hashlib.md5(client_ip.encode("utf-8")).digest()
             hash_int = int.from_bytes(hash_bytes[:4], "big")
-            idx = hash_int % len(active)
-            return active[idx]
+            index = hash_int % len(active_servers)
+            return active_servers[index]
 
         elif self._algorithm == LoadBalancingAlgorithm.RANDOM:
-            return random.choice(active)
+            return random.choice(active_servers)
 
-        return active[0]
+        return active_servers[0]
 
     def record_request_start(self, server: UpstreamServer) -> None:
-        """Increment in-flight request counter when request begins."""
+        """Increment the in-flight active request counter for the selected server."""
         server.active_requests += 1
 
     def record_request_end(
@@ -175,7 +182,7 @@ class LoadBalancer:
         is_connect_error: bool = False,
     ) -> None:
         """
-        Decrement active in-flight request count in finally block and record telemetry metrics.
+        Decrement in-flight active requests and record telemetry metrics upon request completion.
         """
         server.active_requests = max(0, server.active_requests - 1)
         server.total_requests += 1
@@ -194,18 +201,18 @@ class LoadBalancer:
                 server.upstream_5xx += 1
 
     def reset_telemetry(self) -> None:
-        """Reset cumulative telemetry across all servers without changing configuration."""
-        for s in self._servers:
-            s.reset_telemetry()
+        """Reset telemetry metrics across all upstream servers without modifying pool configuration."""
+        for server in self._servers:
+            server.reset_telemetry()
         logger.info("Load balancer telemetry reset across all upstream servers")
 
     def get_stats(self) -> Dict[str, Any]:
-        """Return structured telemetry for monitoring API and dashboard."""
+        """Return structured telemetry dictionary for the monitoring API and dashboard."""
         return {
             "algorithm": self._algorithm.value,
             "active_server_count": self._active_server_count,
             "total_configured_servers": len(self._servers),
-            "servers": [s.to_dict() for s in self._servers],
+            "servers": [server.to_dict() for server in self._servers],
         }
 
 
